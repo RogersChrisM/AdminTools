@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""
+make_synthetic_atac.py - Generate a synthetic HOMER/DESeq2 differential ATAC-seq table.
+
+First version: 2026-11-03
+Author: Chris
+
+Builds a table in the same column layout as HOMER's getDifferentialPeaksReplicates.pl output
+(annotation columns, 4 tag-density columns, DESeq2 statistics) entirely from generic random
+draws. No real peaks, coordinates, genes, counts or sample names are read or used.
+
+Design: two conditions (condA = background, condB = target), two replicates each. Counts are
+negative-binomial; a fraction of peaks get a planted condB-vs-condA effect. Statistics come
+from a real DESeq2 run (pydeseq2) on the synthetic counts; tag densities are
+log2(tags per 10M + 1), scaled to sit in the same range as HOMER's exported values.
+
+Outputs:
+  <out>.tsv              synthetic table (drop the last 3 columns to blind it for scoring)
+  <out>_answer_key.tsv   PeakID, is_differential, true_log2FC, true_mean_count
+
+Requirements: pip install numpy pandas pydeseq2
+Usage:        python make_synthetic_atac.py --seed 42 --out synthetic_atac
+              Use a new seed for every fresh test set; keep the seed private for scored sets.
+"""
+import argparse
+
+import numpy as np
+import pandas as pd
+from pydeseq2.dds import DeseqDataSet
+from pydeseq2.ds import DeseqStats
+
+# hg19 main-chromosome lengths; peaks are placed uniformly at random, weighted by length
+HG19 = dict(chr1=249250621, chr2=243199373, chr3=198022430, chr4=191154276, chr5=180915260,
+            chr6=171115067, chr7=159138663, chr8=146364022, chr9=141213431, chr10=135534747,
+            chr11=135006516, chr12=133851895, chr13=115169878, chr14=107349540, chr15=102531392,
+            chr16=90354753, chr17=81195210, chr18=78077248, chr19=59128983, chr20=63025520,
+            chr21=48129895, chr22=51304566, chrX=155270560, chrY=59373566)
+
+# Generic HOMER-style annotation mix and gene-type mix
+ANNOTATION = {"intron": .44, "Intergenic": .30, "promoter-TSS": .16, "exon": .03,
+              "TTS": .025, "5' UTR": .02, "non-coding": .015, "3' UTR": .01}
+GENE_TYPE = {"protein-coding": .79, "ncRNA": .175, "pseudo": .021, "snoRNA": .0075,
+             "snRNA": .001, "scRNA": .0005}
+
+SAMPLES = ["condA_1", "condA_2", "condB_1", "condB_2"]
+SIZE_FACTORS = np.array([1.0, 1.15, 0.95, 1.6])  # unequal sequencing depth, as in real runs
+DENSITY_SCALE = 1.5  # per-10M scaling chosen to match the range of HOMER's exported values
+
+
+def pick(rng, table, n):
+    keys = list(table)
+    p = np.array([table[k] for k in keys])
+    return rng.choice(keys, size=n, p=p / p.sum())
+
+
+def make_genes(rng, n_genes):
+    """Pool of fake genes with obviously synthetic identifiers."""
+    i = np.arange(1, n_genes + 1)
+    gtype = pick(rng, GENE_TYPE, n_genes)
+    prefix = np.where(gtype == "protein-coding", "NM_SYN", "NR_SYN")
+    return pd.DataFrame({
+        "acc": [f"{p}{k:06d}" for p, k in zip(prefix, i)],
+        "Entrez ID": 900000000.0 + i,
+        "Nearest Unigene": [f"Hs.SYN{k}" for k in i],
+        "Nearest Ensembl": [f"ENSGSYN{k:011d}" for k in i],
+        "Gene Name": [f"SYNG{k:05d}" for k in i],
+        "Gene Alias": [f"SYNA{k:05d}" for k in i],
+        "Gene Description": [f"synthetic gene {k}" for k in i],
+        "Gene Type": gtype,
+        "n_exons": rng.integers(2, 31, n_genes),
+    })
+
+
+def annotate(rng, n, genes):
+    cat = pick(rng, ANNOTATION, n)
+    g = genes.iloc[rng.integers(0, len(genes), n)].reset_index(drop=True)
+    k = np.array([rng.integers(1, m) for m in g["n_exons"]])  # intron/exon number
+    ann = []
+    for c, acc, kk, m in zip(cat, g["acc"], k, g["n_exons"]):
+        if c == "Intergenic":
+            ann.append("Intergenic")
+        elif c in ("promoter-TSS", "TTS"):
+            ann.append(f"{c} ({acc})")
+        elif c == "intron":
+            ann.append(f"intron ({acc}, intron {kk} of {m - 1})")
+        else:
+            ann.append(f"{c} ({acc}, exon {kk} of {m})")
+    ann = np.array(ann, dtype=object)
+
+    detailed = ann.copy()
+    cpg = (cat == "promoter-TSS") & (rng.random(n) < 0.3)
+    detailed[cpg] = "CpG"
+
+    dist = np.where(
+        cat == "promoter-TSS", rng.integers(-1000, 101, n),
+        rng.choice([-1, 1], n) * np.clip(
+            np.exp(rng.normal(np.where(cat == "Intergenic", np.log(30000), np.log(8000)),
+                              np.where(cat == "Intergenic", 1.3, 1.6))), 101, 1.5e6))
+
+    out = pd.DataFrame({
+        "Annotation": ann, "Detailed Annotation": detailed,
+        "Distance to TSS": np.round(dist).astype(float),
+        "Nearest PromoterID": g["acc"], "Entrez ID": g["Entrez ID"],
+        "Nearest Unigene": g["Nearest Unigene"], "Nearest Refseq": g["acc"],
+        "Nearest Ensembl": g["Nearest Ensembl"], "Gene Name": g["Gene Name"],
+        "Gene Alias": g["Gene Alias"], "Gene Description": g["Gene Description"],
+        "Gene Type": g["Gene Type"]})
+
+    # Missing values at HOMER-like rates
+    gene_cols = ["Entrez ID", "Nearest Unigene", "Nearest Refseq", "Nearest Ensembl",
+                 "Gene Name", "Gene Alias", "Gene Description", "Gene Type"]
+    no_ann = rng.random(n) < 0.002
+    out.loc[no_ann, ["Annotation", "Distance to TSS", "Nearest PromoterID"] + gene_cols] = np.nan
+    out.loc[rng.random(n) < 0.0025, gene_cols] = np.nan
+    out.loc[rng.random(n) < 0.06, "Nearest Unigene"] = np.nan
+    out.loc[rng.random(n) < 0.06, "Nearest Ensembl"] = np.nan
+    return out
+
+
+def simulate_counts(rng, n, frac_de):
+    """Negative-binomial counts with planted condB-vs-condA effects."""
+    mu0 = np.clip(2 ** rng.normal(8.0, 2.0, n), 8, None)  # true mean normalized count
+    is_de = rng.random(n) < frac_de
+    lfc = np.where(is_de, rng.choice([-1, 1], n) * (0.5 + rng.exponential(0.8, n)), 0.0)
+    group_mu = np.stack([mu0 * 2 ** (-lfc / 2)] * 2 + [mu0 * 2 ** (lfc / 2)] * 2, axis=1)
+    mu = group_mu * SIZE_FACTORS
+    alpha = (0.01 + 1 / mu) * np.exp(rng.normal(0, 0.5, (n, 1)))  # DESeq2-like dispersion trend
+    counts = rng.negative_binomial(1 / alpha, 1 / (1 + alpha * mu))
+    return counts, is_de, lfc, mu0
+
+
+def run_deseq2(counts, peak_ids):
+    df = pd.DataFrame(counts.T, index=SAMPLES, columns=peak_ids)
+    meta = pd.DataFrame({"condition": ["A", "A", "B", "B"]}, index=SAMPLES)
+    dds = DeseqDataSet(counts=df, metadata=meta, design="~condition", quiet=True)
+    dds.deseq2()
+    stats = DeseqStats(dds, contrast=["condition", "B", "A"], quiet=True)
+    stats.summary()
+    return stats.results_df
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Synthetic HOMER/DESeq2 ATAC-seq table.")
+    ap.add_argument("--n-peaks", type=int, default=65000)
+    ap.add_argument("--frac-de", type=float, default=0.20, help="fraction with a planted effect")
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--out", default="synthetic_atac")
+    args = ap.parse_args()
+    rng = np.random.default_rng(args.seed)
+    n = args.n_peaks
+    peak_ids = [f"synth_peak_{i:06d}" for i in range(1, n + 1)]
+
+    # Coordinates
+    chroms = list(HG19)
+    lengths = np.array([HG19[c] for c in chroms], dtype=float)
+    chrom = rng.choice(chroms, size=n, p=lengths / lengths.sum())
+    width = np.clip(np.round(np.exp(rng.normal(np.log(340), 0.55, n))), 150, 3500).astype(int)
+    start = np.array([rng.integers(1, HG19[c] - w) for c, w in zip(chrom, width)])
+
+    table = pd.DataFrame({"PeakID": peak_ids, "Chr": chrom, "Start": start,
+                          "End": start + width, "Strand": "+", "Peak Score": 0,
+                          "Focus Ratio/Region Size": np.nan})
+    table = pd.concat([table, annotate(rng, n, make_genes(rng, 20000))], axis=1)
+
+    counts, is_de, lfc, mu0 = simulate_counts(rng, n, args.frac_de)
+    res = run_deseq2(counts, peak_ids)
+    library_totals = counts.sum(axis=0) / DENSITY_SCALE
+    density = np.log2(counts / library_totals * 1e7 + 1)
+    for j, s in enumerate(SAMPLES):
+        table[f"{s}_tag/ Tag Count in given bp (synthetic, log2 tags per 10M)"] = density[:, j]
+    filled = int(res["padj"].isna().sum())
+    table["bg vs. target Log2 Fold Change"] = res["log2FoldChange"].values
+    table["bg vs. target p-value"] = res["pvalue"].fillna(1.0).values
+    table["bg vs. target adj. p-value"] = res["padj"].fillna(1.0).values
+    table = table.rename(columns={"PeakID": "PeakID (synthetic data, not from any experiment)"})
+
+    table.to_csv(f"{args.out}.tsv", sep="\t", index=False)
+    pd.DataFrame({"PeakID": peak_ids, "is_differential": is_de.astype(int),
+                  "true_log2FC": np.round(lfc, 4), "true_mean_count": np.round(mu0, 2)}
+                 ).to_csv(f"{args.out}_answer_key.tsv", sep="\t", index=False)
+
+    called = table["bg vs. target adj. p-value"].values < 0.05
+    print(f"Wrote {args.out}.tsv and {args.out}_answer_key.tsv ({n:,} peaks, seed {args.seed})")
+    print(f"Planted differential peaks: {is_de.sum():,} ({is_de.mean():.1%})")
+    print(f"DESeq2 padj < 0.05: {called.sum():,} ({called.mean():.1%}); "
+          f"recovers {called[is_de].mean():.1%} of planted peaks; "
+          f"{(~is_de[called]).mean():.1%} of calls are false positives")
+    if filled:
+        print(f"Note: {filled:,} peaks had no adjusted p-value from DESeq2 and were set to 1.0")
+
+
+if __name__ == "__main__":
+    main()
