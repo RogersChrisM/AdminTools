@@ -50,18 +50,18 @@ def main():
     parser.add_argument('--debug', action='store_true', help='Not for end user.')
     args=parser.parse_args()
 
-debug=args.debug
+    debug=args.debug
 
-success, error=check_input_file(args.inputFile, delimiter='\t')
-if not success:
-    print(f"InputFile Validation Failure", error)
-    exit(1)
+    success, error=check_input_file(args.inputFile, delimiter='\t')
+    if not success:
+        print(f"InputFile Validation Failure", error)
+        exit(1)
 
- logger, log, error=setup_logging(debug=args.debug, logfile='testScript.py')
-#out_struct=['./output',
-#            './output/temp']
+    logger, log, error=setup_logging(debug=args.debug, logfile='testScript.py')
+    #out_struct=['./output',
+    #            './output/temp']
 
-#reset_directory(out_struct)
+    #reset_directory(out_struct)
 
 
 if __name__ == '__main__':
@@ -72,4 +72,4 @@ if __name__ == '__main__':
 # --- Signature ---
 # Author: CM Rogers (https://github.com/RogersChrisM/)
 # Date: 2026-04-22
-# SHA256: acd4e01a17129717a15eec422539c701cb7d7614a8d2445c05345f0241309995
+# SHA256: 27642654dfd58b7b59b373a53e62ac941f18723f6c6812df674f758446be775c
