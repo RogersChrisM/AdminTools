@@ -47,6 +47,8 @@ fi
 
 if ! kill -0 "$PID" 2>/dev/null; then
     echo "Error: Process $PID does not exist or is not running." >&2
+    exit 1
+fi
 
 echo "Waiting for process $PID to finish..."
 
@@ -61,4 +63,4 @@ echo "Process $PID has completed."
 # --- Signature ---
 # Author: CM Rogers (https://github.com/RogersChrisM/)
 # Date: 2025-07-01
-# SHA256: 7fb991264b6f740ff88ead06c670c35a7f6649be6ab99e732095eb732219724c
+# SHA256: 25a6003d3bc120aa4c70241ef11153596e048d71b59b03ded87818e667273e9b
