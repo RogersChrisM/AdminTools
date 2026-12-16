@@ -3,8 +3,6 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy.stats import linregress
 
-def regress(matrix):
-    if debug==True:
 
 def plot_dot(
     df,
