@@ -148,7 +148,7 @@ fi
         echo "    checkList=['utils.utils', 'inputs.utils']"
         echo "    passed=verify_modules(checkList)"
         echo "    if not passed:"
-        echo "        error(\"[FATAL] Signature verification failed.")
+        echo "        error(\"[FATAL] Signature verification failed.\")"
         echo "        exit(1)"
         echo
         echo "    logger, log, error=setup_logging(debug=args.debug, logfile='$SCRIPT_NAME')"
@@ -195,4 +195,4 @@ fi
 # --- Signature ---
 # Author: CM Rogers (https://github.com/RogersChrisM/)
 # Date: 2026-04-22
-# SHA256: 67804436b916ddb321817b277b69a943f59ccfb048c33b6cf4becea614db1311
+# SHA256: d3c803065b0828ee0af5049e006cc27b4115fcbe657c658a6fb84d38d78dbdf8
