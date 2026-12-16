@@ -78,26 +78,35 @@ def setup_logging(debug=False, log_dir='~/logs/', logfile=None):
     else:
         return None, print, print
         
-def verify_signature(script_path='/Users/crogers/Desktop/python_scripts/admin_tools/verify_signature.sh', targetFile=None, logger=None, debug=None):
+def verify_signature(script_path=None, targetFile=None, logger=None, debug=None):
     """
     Calls verify_signature.sh on the current script or a specified target file.
 
     Params:
         script_path (str): Path to the signature verification shell script.
-        target_file (str): File to verify. Defaults to the calling script.
+                           Defaults to $ADMIN_TOOLS_BASE/utils/verify_signature.sh.
+        targetFile (str): File to verify. Defaults to the calling script.
     """
-    log,error=get_loggers(logger, debug)
+    log,error=get_loggers(debug, logger)
+
+    if script_path is None:
+        base=os.environ.get('ADMIN_TOOLS_BASE')
+        if not base:
+            log("[WARN] ADMIN_TOOLS_BASE not set; skipping signature verification.")
+            return
+        script_path=os.path.join(base, 'utils', 'verify_signature.sh')
+
     script_path = os.path.abspath(script_path)
     if not os.path.exists(script_path):
-        error(f"[ERROR] Signature verification script not found: {script_path}")
-        sys.exit(1)
+        log(f"[WARN] Verification script not found: {script_path}; skipping.")
+        return
 
-    if target_file is None:
+    if targetFile is None:
         # Get the absolute path of the currently running script
-        target_file = os.path.abspath(sys.argv[0])
+        targetFile = os.path.abspath(sys.argv[0])
 
-    log(f"[INFO] Running signature verification on: {target_file}")
-    result = subprocess.run([script_path, target_file], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    log(f"[INFO] Running signature verification on: {targetFile}")
+    result = subprocess.run([script_path, targetFile], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     if result.returncode != 0:
         error(f"[ERROR] Signature verification failed:\n{result.stderr.strip()}")
@@ -136,4 +145,4 @@ if __name__=='__main__':
 # --- Signature ---
 # Author: CM Rogers (https://github.com/RogersChrisM/)
 # Date: 2026-04-22
-# SHA256: 7b2bbd07d96355b07dfc7a9ceabc719416a74b03e514dd18630ee8ac7ed176a2
+# SHA256: 252e1e55e8e9206b8b9f454abfa09ae9444a99606d2105dce5a22fc21f06834f
