@@ -118,5 +118,5 @@ echo ""
 
 # --- Signature ---
 # Author: CM Rogers (https://github.com/RogersChrisM/)
-# Date: $(date +%Y-%m-%d)
-# SHA256: (run admin_tools sign setup.sh to generate)
+# Date: 2026-12-16
+# SHA256: a1f80a9f3b1a005203de179c54193d340cc710d79ef44ffb5300a43b45d8cf6b
