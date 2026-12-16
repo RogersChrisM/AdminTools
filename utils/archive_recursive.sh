@@ -38,7 +38,7 @@
 usage() {
   echo "Usage: archive_recursive.sh <root_dir>"
   echo "  <root dir>   Description of required_arg"
-  echo "  [
+  echo "  [age_threshold]   Optional: skip subdirectories modified within this many seconds (default: 0)"
   exit 1
 }
 
@@ -66,4 +66,4 @@ fi
 # --- Signature ---
 # Author: CM Rogers (https://github.com/RogersChrisM/)
 # Date: 2026-04-22
-# SHA256: fe1a3b6eab1ebdb66046a330878966a5aa0785c0a189582ce7e73011022f1e31
+# SHA256: ae95abd41dda85d6e8ad8d5d304ed13a403e384862caf651035f82e299bc3eb6
